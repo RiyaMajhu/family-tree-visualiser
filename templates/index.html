@@ -145,322 +145,445 @@
   <script src="https://unpkg.com/d3@7.9.0/dist/d3.min.js"></script>
   <script src="https://unpkg.com/family-chart@0.9.0/dist/family-chart.min.js"></script>
   <script>
+    // ============================================================
+    // 1. Load the data from Flask, then set everything up
+    // ============================================================
     fetch("/api/tree")
-      .then(response => response.json())
-      .then(data => {
+      .then(function (response) {
+        return response.json()
+      })
+      .then(function (data) {
+        setUpPage(data)
+      })
 
-        // look up anyone by their ID
-        const people = {}
-        for (const d of data) {
-          people[d.id] = d
-        }
+    function setUpPage(data) {
 
-        // fill the search list with "Name Surname (birth - death)" for everyone
-        // (done before the chart is made, because the chart adds extra placeholder entries to data)
-        const labels = {}
-        const list = document.getElementById("people")
-        for (const d of data) {
-          const label = fullName(d) + " (" + d.data.years + ")"
-          labels[label] = d.id
-          const option = document.createElement("option")
-          option.value = label
-          list.appendChild(option)
-        }
+      // ---------- look up anyone by their ID ----------
+      const people = {}
+      for (const person of data) {
+        people[person.id] = person
+      }
 
-        function fullName(d) {
-          return d.data["first name"] + " " + d.data["last name"]
-        }
+      function fullName(id) {
+        const person = people[id]
+        return person.data["first name"] + " " + person.data["last name"]
+      }
 
-        // pick a word depending on gender, e.g. byGender(id, "Father", "Mother", "Parent")
-        function byGender(id, male, female, other) {
-          const gender = people[id].data.gender
-          if (gender === "M") return male
-          if (gender === "F") return female
+      function nameAndYears(id) {
+        return fullName(id) + " (" + people[id].data.years + ")"
+      }
+
+      // pick a word depending on gender, e.g. byGender(id, "Father", "Mother", "Parent")
+      function byGender(id, male, female, other) {
+        const gender = people[id].data.gender
+        if (gender === "M") {
+          return male
+        } else if (gender === "F") {
+          return female
+        } else {
           return other
         }
+      }
 
-        // work out how everyone near the selected person is related to them
-        function setRelations(mainId) {
-          for (const d of data) {
-            d.data.relation = ""
+      // do two people have exactly the same two parents?
+      function sameParents(idA, idB) {
+        const parentsA = people[idA].rels.parents
+        const parentsB = people[idB].rels.parents
+        if (parentsA.length !== 2 || parentsB.length !== 2) {
+          return false
+        }
+        for (const parent of parentsA) {
+          if (!parentsB.includes(parent)) {
+            return false
           }
-          const label = (id, text) => {
-            if (people[id] && !people[id].data.relation) people[id].data.relation = text
-          }
-          const main = people[mainId]
-          label(mainId, "Selected person")
+        }
+        return true
+      }
 
-          // parents and grandparents
-          for (const parent of main.rels.parents) {
-            label(parent, byGender(parent, "Father", "Mother", "Parent"))
-            for (const grandparent of people[parent].rels.parents) {
-              label(grandparent, byGender(grandparent, "Grandfather", "Grandmother", "Grandparent"))
+      // ============================================================
+      // 2. Search box
+      // ============================================================
+
+      // fill the search list with "Name (birth - death)" for everyone.
+      // searchIds turns the text the user picks back into a person's ID.
+      // (this is done before the chart is made, because the chart adds extra entries to data)
+      const searchIds = {}
+      const searchList = document.getElementById("people")
+      for (const person of data) {
+        const text = nameAndYears(person.id)
+        searchIds[text] = person.id
+
+        const option = document.createElement("option")
+        option.value = text
+        searchList.appendChild(option)
+      }
+
+      // ============================================================
+      // 3. Relationship labels on the cards ("Father", "Half-sister" ...)
+      // ============================================================
+
+      // give someone a label, unless they already have one
+      function addLabel(id, text) {
+        if (people[id] && people[id].data.relation === "") {
+          people[id].data.relation = text
+        }
+      }
+
+      function setRelations(mainId) {
+        // clear the old labels
+        for (const person of data) {
+          person.data.relation = ""
+        }
+
+        const main = people[mainId]
+        addLabel(mainId, "Selected person")
+
+        // parents and grandparents
+        for (const parent of main.rels.parents) {
+          addLabel(parent, byGender(parent, "Father", "Mother", "Parent"))
+          for (const grandparent of people[parent].rels.parents) {
+            addLabel(grandparent, byGender(grandparent, "Grandfather", "Grandmother", "Grandparent"))
+          }
+        }
+
+        // siblings, and step-parents
+        for (const parent of main.rels.parents) {
+          for (const sibling of people[parent].rels.children) {
+            if (sibling === mainId) {
+              continue
+            }
+            if (sameParents(mainId, sibling)) {
+              addLabel(sibling, byGender(sibling, "Brother", "Sister", "Sibling"))
+            } else {
+              addLabel(sibling, byGender(sibling, "Half-brother", "Half-sister", "Half-sibling"))
             }
           }
-
-          // siblings: full if they share both parents, half if they share only one
-          for (const parent of main.rels.parents) {
-            for (const sibling of people[parent].rels.children) {
-              if (sibling === mainId) continue
-              const shared = people[sibling].rels.parents.filter(p => main.rels.parents.includes(p))
-              const full = shared.length === 2 && main.rels.parents.length === 2
-              label(sibling, full
-                ? byGender(sibling, "Brother", "Sister", "Sibling")
-                : byGender(sibling, "Half-brother", "Half-sister", "Half-sibling"))
-            }
-            // a parent's other partners are step-parents
-            for (const partner of people[parent].rels.spouses) {
-              if (!main.rels.parents.includes(partner)) {
-                label(partner, byGender(partner, "Stepfather", "Stepmother", "Step-parent"))
-              }
-            }
-          }
-
-          // partners
-          for (const partner of main.rels.spouses) {
-            label(partner, byGender(partner, "Husband", "Wife", "Partner"))
-          }
-
-          // children, their partners, and grandchildren
-          for (const child of main.rels.children) {
-            label(child, byGender(child, "Son", "Daughter", "Child"))
-            for (const partner of people[child].rels.spouses) {
-              label(partner, byGender(partner, "Son-in-law", "Daughter-in-law", "Child's partner"))
-            }
-            for (const grandchild of people[child].rels.children) {
-              label(grandchild, byGender(grandchild, "Grandson", "Granddaughter", "Grandchild"))
-              for (const partner of people[grandchild].rels.spouses) {
-                label(partner, "Grandchild's partner")
-              }
+          // a parent's other partners are step-parents
+          for (const partner of people[parent].rels.spouses) {
+            if (!main.rels.parents.includes(partner)) {
+              addLabel(partner, byGender(partner, "Stepfather", "Stepmother", "Step-parent"))
             }
           }
         }
 
-        // ---------- details panel ----------
-
-        // a clickable name that moves the tree to that person
-        function personLink(id) {
-          const link = document.createElement("a")
-          link.textContent = fullName(people[id]) + " (" + people[id].data.years + ")"
-          link.addEventListener("click", () => showFamilyOf(id))
-          return link
+        // partners
+        for (const partner of main.rels.spouses) {
+          addLabel(partner, byGender(partner, "Husband", "Wife", "Partner"))
         }
 
-        // a heading followed by a list of people (or a note if there's nobody)
-        function addSection(panel, title, ids, extraText = {}) {
-          const heading = document.createElement("h3")
-          heading.textContent = title
-          panel.appendChild(heading)
+        // children, their partners, and grandchildren
+        for (const child of main.rels.children) {
+          addLabel(child, byGender(child, "Son", "Daughter", "Child"))
+          for (const partner of people[child].rels.spouses) {
+            addLabel(partner, byGender(partner, "Son-in-law", "Daughter-in-law", "Child's partner"))
+          }
+          for (const grandchild of people[child].rels.children) {
+            addLabel(grandchild, byGender(grandchild, "Grandson", "Granddaughter", "Grandchild"))
+            for (const partner of people[grandchild].rels.spouses) {
+              addLabel(partner, "Grandchild's partner")
+            }
+          }
+        }
+      }
 
-          if (ids.length === 0) {
-            const note = document.createElement("p")
+      // ============================================================
+      // 4. Details panel on the right
+      // ============================================================
+
+      const panel = document.getElementById("details")
+
+      // add a line of text to the panel, e.g. addText("h3", "Parents")
+      function addText(tag, text, className) {
+        const element = document.createElement(tag)
+        element.textContent = text
+        if (className) {
+          element.className = className
+        }
+        panel.appendChild(element)
+        return element
+      }
+
+      // a clickable name that moves the tree to that person
+      function makeLink(id) {
+        const link = document.createElement("a")
+        link.textContent = nameAndYears(id)
+        link.addEventListener("click", function () {
+          showFamilyOf(id)
+        })
+        return link
+      }
+
+      // a list of clickable names. notes is optional, e.g. {id: "(through their mother)"}
+      function addPeopleList(ids, notes) {
+        if (ids.length === 0) {
+          addText("p", "None recorded", "note")
+          return
+        }
+        const list = document.createElement("ul")
+        for (const id of ids) {
+          const item = document.createElement("li")
+          item.appendChild(makeLink(id))
+          if (notes && notes[id]) {
+            const note = document.createElement("span")
             note.className = "note"
-            note.textContent = "None recorded"
-            panel.appendChild(note)
-            return
+            note.textContent = " " + notes[id]
+            item.appendChild(note)
           }
-          const list = document.createElement("ul")
-          for (const id of ids) {
-            const item = document.createElement("li")
-            item.appendChild(personLink(id))
-            if (extraText[id]) {
-              const extra = document.createElement("span")
-              extra.className = "note"
-              extra.textContent = " " + extraText[id]
-              item.appendChild(extra)
-            }
-            list.appendChild(item)
-          }
-          panel.appendChild(list)
+          list.appendChild(item)
         }
+        panel.appendChild(list)
+      }
 
-        function showDetails(id) {
-          const person = people[id]
-          const panel = document.getElementById("details")
-          panel.innerHTML = ""
+      function showDetails(id) {
+        const person = people[id]
+        panel.innerHTML = ""
 
-          const name = document.createElement("h2")
-          name.textContent = fullName(person)
-          panel.appendChild(name)
-          const years = document.createElement("p")
-          years.className = "years"
-          years.textContent = person.data.years
-          panel.appendChild(years)
+        // name and years
+        addText("h2", fullName(id))
+        addText("p", person.data.years, "years")
 
-          // parents
-          addSection(panel, "Parents", person.rels.parents)
+        // parents
+        addText("h3", "Parents")
+        addPeopleList(person.rels.parents)
 
-          // partners, each with the children they had together
-          const partnersHeading = document.createElement("h3")
-          partnersHeading.textContent = "Partners and children"
-          panel.appendChild(partnersHeading)
-
-          const partners = person.rels.spouses
-          const childrenWithKnownPartner = new Set()
-          for (const partner of partners) {
-            const together = person.rels.children.filter(c => people[c].rels.parents.includes(partner))
-            together.forEach(c => childrenWithKnownPartner.add(c))
-
-            const partnerHeading = document.createElement("h4")
-            partnerHeading.append("With ", personLink(partner))
-            panel.appendChild(partnerHeading)
-            addChildList(panel, together)
-          }
-          // children where the other parent isn't known
-          const otherChildren = person.rels.children.filter(c => !childrenWithKnownPartner.has(c))
-          if (otherChildren.length > 0) {
-            const unknown = document.createElement("h4")
-            unknown.textContent = "With an unknown partner"
-            panel.appendChild(unknown)
-            addChildList(panel, otherChildren)
-          }
-          if (partners.length === 0 && otherChildren.length === 0) {
-            const note = document.createElement("p")
-            note.className = "note"
-            note.textContent = "None recorded"
-            panel.appendChild(note)
-          }
-
-          // siblings: full ones share both parents, half ones share just one
-          const full = []
-          const half = []
-          const halfThrough = {}
-          for (const parent of person.rels.parents) {
-            for (const sibling of people[parent].rels.children) {
-              if (sibling === id || full.includes(sibling) || half.includes(sibling)) continue
-              const shared = people[sibling].rels.parents.filter(p => person.rels.parents.includes(p))
-              if (shared.length === 2 && person.rels.parents.length === 2) {
-                full.push(sibling)
-              } else {
-                half.push(sibling)
-                const role = byGender(parent, "father", "mother", "parent")
-                halfThrough[sibling] = "(through their " + role + ")"
-              }
+        // partners, each with the children they had together
+        addText("h3", "Partners and children")
+        const childrenListed = []
+        for (const partner of person.rels.spouses) {
+          const together = []
+          for (const child of person.rels.children) {
+            if (people[child].rels.parents.includes(partner)) {
+              together.push(child)
+              childrenListed.push(child)
             }
           }
-          addSection(panel, "Brothers and sisters", full)
-          addSection(panel, "Half-brothers and half-sisters", half, halfThrough)
+          const heading = addText("h4", "With ")
+          heading.appendChild(makeLink(partner))
+          if (together.length === 0) {
+            addText("p", "No children recorded", "note")
+          } else {
+            addPeopleList(together)
+          }
+        }
 
-          // step-parents: a parent's other partners
-          const stepParents = []
-          for (const parent of person.rels.parents) {
-            for (const partner of people[parent].rels.spouses) {
-              if (!person.rels.parents.includes(partner) && !stepParents.includes(partner)) {
-                stepParents.push(partner)
-              }
+        // children where the other parent isn't known
+        const otherChildren = []
+        for (const child of person.rels.children) {
+          if (!childrenListed.includes(child)) {
+            otherChildren.push(child)
+          }
+        }
+        if (otherChildren.length > 0) {
+          addText("h4", "With an unknown partner")
+          addPeopleList(otherChildren)
+        }
+        if (person.rels.spouses.length === 0 && otherChildren.length === 0) {
+          addText("p", "None recorded", "note")
+        }
+
+        // siblings: full ones share both parents, half ones share just one
+        const fullSiblings = []
+        const halfSiblings = []
+        const halfNotes = {}
+        for (const parent of person.rels.parents) {
+          for (const sibling of people[parent].rels.children) {
+            if (sibling === id || fullSiblings.includes(sibling) || halfSiblings.includes(sibling)) {
+              continue
+            }
+            if (sameParents(id, sibling)) {
+              fullSiblings.push(sibling)
+            } else {
+              halfSiblings.push(sibling)
+              halfNotes[sibling] = "(through their " + byGender(parent, "father", "mother", "parent") + ")"
             }
           }
-          if (stepParents.length > 0) {
-            addSection(panel, "Step-parents", stepParents)
+        }
+        addText("h3", "Brothers and sisters")
+        addPeopleList(fullSiblings)
+        addText("h3", "Half-brothers and half-sisters")
+        addPeopleList(halfSiblings, halfNotes)
+
+        // step-parents: a parent's other partners
+        const stepParents = []
+        for (const parent of person.rels.parents) {
+          for (const partner of people[parent].rels.spouses) {
+            if (!person.rels.parents.includes(partner) && !stepParents.includes(partner)) {
+              stepParents.push(partner)
+            }
           }
         }
-
-        function addChildList(panel, childIds) {
-          if (childIds.length === 0) {
-            const note = document.createElement("p")
-            note.className = "note"
-            note.textContent = "No children recorded"
-            panel.appendChild(note)
-            return
-          }
-          const list = document.createElement("ul")
-          for (const child of childIds) {
-            const item = document.createElement("li")
-            item.appendChild(personLink(child))
-            list.appendChild(item)
-          }
-          panel.appendChild(list)
+        if (stepParents.length > 0) {
+          addText("h3", "Step-parents")
+          addPeopleList(stepParents)
         }
+      }
 
-        // create the tree
-        const chart = f3.createChart("#FamilyChart", data)
-          .setCardXSpacing(250)
-          .setCardYSpacing(150)
-          .setAncestryDepth(2)          // show 2 generations above
-          .setProgenyDepth(2)           // show 2 generations below
-          .setShowSiblingsOfMain(true)  // show brothers and sisters
+      // ============================================================
+      // 5. The family tree itself (drawn by family-chart)
+      // ============================================================
 
-        // what goes on each card: name, years, then how they're related
-        chart.setCardHtml()
-          .setStyle("rect")             // plain cards with no person icon
-          .setCardDisplay([["first name", "last name"], ["years"], ["relation"]])
-          .setOnCardClick((e, d) => showFamilyOf(d.data.id))
+      const chart = f3.createChart("#FamilyChart", data)
+        .setCardXSpacing(250)
+        .setCardYSpacing(150)
+        .setAncestryDepth(2)          // show 2 generations above
+        .setProgenyDepth(2)           // show 2 generations below
+        .setShowSiblingsOfMain(true)  // show brothers and sisters
 
-        // centre the tree on someone and update the labels and the "showing" text
-        // who the tree is currently centred on, and who the home person is
-        let currentId = null
-        let homeId = null
-
-        function showFamilyOf(id, initial = false) {
-          currentId = id
-          setRelations(id)
-          showDetails(id)
-          updateHomeButtons()
-          const person = people[id]
-          document.getElementById("showing").innerHTML =
-            "Showing the family of <strong>" + fullName(person) + "</strong> (" + person.data.years + ")"
-          chart.updateMainId(id)
-          chart.updateTree(initial
-            ? { initial: true }
-            : { tree_position: "main_to_middle" })   // keep the zoom level, just move to the person
-        }
-
-        // ---------- home person ----------
-
-        const homeButton = document.getElementById("home")
-        const setHomeButton = document.getElementById("set-home")
-
-        // remember the home person in the browser, so it's still there after a refresh
-        // (wrapped in try/catch because some browsers block saving, e.g. private windows)
-        function loadSavedHome() {
-          try {
-            const saved = localStorage.getItem("homePerson")
-            return saved && people[saved] ? saved : null
-          } catch (e) {
-            return null
-          }
-        }
-
-        function saveHome(id) {
-          try {
-            localStorage.setItem("homePerson", id)
-          } catch (e) {
-            // saving isn't allowed, so it just lasts until the page is closed
-          }
-        }
-
-        function updateHomeButtons() {
-          if (!homeId) return
-          homeButton.title = "Back to " + fullName(people[homeId])
-          // no point setting someone as home if they already are
-          setHomeButton.disabled = (currentId === homeId)
-        }
-
-        homeButton.addEventListener("click", () => showFamilyOf(homeId))
-
-        setHomeButton.addEventListener("click", () => {
-          homeId = currentId
-          saveHome(homeId)
-          updateHomeButtons()
+      // what goes on each card: name, years, then how they're related
+      chart.setCardHtml()
+        .setStyle("rect")             // plain cards with no person icon
+        .setCardDisplay([["first name", "last name"], ["years"], ["relation"]])
+        .setOnCardClick(function (event, card) {
+          showFamilyOf(card.data.id)
         })
 
-        // who to start on: the person in the address bar first, then the saved home person,
-        // then just the first person in the data
-        const idFromAddress = new URLSearchParams(window.location.search).get("id")
-        const savedHome = loadSavedHome()
-        homeId = savedHome || idFromAddress || data[0].id
-        const startId = idFromAddress || homeId
-        showFamilyOf(startId, true)
+      // ============================================================
+      // 6. Zoom and scrolling limits
+      // ============================================================
 
-        // when someone picks a name from the search box, move the tree to them
-        document.getElementById("search").addEventListener("change", e => {
-          const id = labels[e.target.value]
-          if (id) {
-            showFamilyOf(id)
-            e.target.value = ""
+      // family-chart uses a library called d3 for zooming and dragging.
+      // these two lines get hold of d3's zoom settings so we can change them
+      let zoomArea = chart.svg
+      if (!zoomArea.__zoomObj) {
+        zoomArea = chart.svg.parentNode
+      }
+      const zoom = zoomArea.__zoomObj
+
+      // you can zoom out to 30% and in to 200%, but no further
+      zoom.scaleExtent([0.3, 2])
+
+      // stop the tree being dragged off the screen.
+      // we find the edges of the cards being shown, add some empty space around them,
+      // and tell d3 not to let the view go past that box
+      function limitScrolling() {
+        let left = Infinity
+        let right = -Infinity
+        let top = Infinity
+        let bottom = -Infinity
+        for (const card of chart.store.getTree().data) {
+          left = Math.min(left, card.x)
+          right = Math.max(right, card.x)
+          top = Math.min(top, card.y)
+          bottom = Math.max(bottom, card.y)
+        }
+        const space = 600   // how much empty space is allowed around the tree
+        zoom.translateExtent([[left - space, top - space], [right + space, bottom + space]])
+      }
+
+      // run it every time the tree is redrawn, so the box always fits the people on screen
+      chart.setBeforeUpdate(limitScrolling)
+
+      // ============================================================
+      // 7. Moving the tree to a person
+      // ============================================================
+
+      let currentId = null   // who the tree is centred on now
+      let homeId = null      // the home person
+
+      function showFamilyOf(id, firstTime) {
+        currentId = id
+        setRelations(id)
+        showDetails(id)
+        updateHomeButtons()
+
+        // the "Showing the family of ..." text in the header
+        const showing = document.getElementById("showing")
+        showing.textContent = "Showing the family of "
+        const name = document.createElement("strong")
+        name.textContent = fullName(id)
+        showing.appendChild(name)
+        showing.append(" (" + people[id].data.years + ")")
+
+        chart.updateMainId(id)
+        if (firstTime) {
+          chart.updateTree({ initial: true })
+        } else {
+          // keep the zoom level, just move the person to the middle
+          chart.updateTree({ tree_position: "main_to_middle" })
+        }
+      }
+
+      // ============================================================
+      // 8. Home person
+      // ============================================================
+
+      const homeButton = document.getElementById("home")
+      const setHomeButton = document.getElementById("set-home")
+
+      // the home person is saved in the browser (localStorage) so it's remembered after a refresh.
+      // try/catch is used because some browsers block saving, e.g. private windows
+      function loadSavedHome() {
+        try {
+          const saved = localStorage.getItem("homePerson")
+          if (saved && people[saved]) {
+            return saved
           }
-        })
+        } catch (error) {
+          // saving isn't allowed in this browser
+        }
+        return null
+      }
+
+      function saveHome(id) {
+        try {
+          localStorage.setItem("homePerson", id)
+        } catch (error) {
+          // saving isn't allowed, so it only lasts until the page is closed
+        }
+      }
+
+      function updateHomeButtons() {
+        if (homeId === null) {
+          return
+        }
+        homeButton.title = "Back to " + fullName(homeId)
+        // no point setting someone as home if they already are
+        setHomeButton.disabled = (currentId === homeId)
+      }
+
+      homeButton.addEventListener("click", function () {
+        showFamilyOf(homeId)
       })
+
+      setHomeButton.addEventListener("click", function () {
+        homeId = currentId
+        saveHome(homeId)
+        updateHomeButtons()
+      })
+
+      // ============================================================
+      // 9. Start the page
+      // ============================================================
+
+      // who to start on: the ?id= in the address bar first, then the saved home person,
+      // then just the first person in the data
+      const idFromAddress = new URLSearchParams(window.location.search).get("id")
+      const savedHome = loadSavedHome()
+
+      if (savedHome) {
+        homeId = savedHome
+      } else if (idFromAddress) {
+        homeId = idFromAddress
+      } else {
+        homeId = data[0].id
+      }
+
+      let startId = homeId
+      if (idFromAddress) {
+        startId = idFromAddress
+      }
+      showFamilyOf(startId, true)
+
+      // when someone picks a name from the search box, move the tree to them
+      document.getElementById("search").addEventListener("change", function () {
+        const searchBox = document.getElementById("search")
+        const id = searchIds[searchBox.value]
+        if (id) {
+          showFamilyOf(id)
+          searchBox.value = ""
+        }
+      })
+    }
   </script>
 </body>
 </html>

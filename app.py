@@ -7,6 +7,7 @@ app = Flask(__name__)
 
 
 def get_connection():
+    # **DB_SETTINGS passes in everything from db_config.py (host, password etc.)
     # dict_row means each row comes back like {"id": ..., "forenames": ...}
     return psycopg.connect(**DB_SETTINGS, row_factory=dict_row)
 
@@ -88,11 +89,20 @@ def person(person_id):
     })
 
 
+def text_or_blank(value):
+    # turn a value into text, or empty text if it's missing
+    if value is None:
+        return ""
+    return str(value)
+
+
 def years_text(birth, death):
     # e.g. "1848 - 1927", or "1930 - " if there's no death year
-    birth_text = "?" if birth is None else str(birth)
-    death_text = "" if death is None else str(death)
-    return birth_text + " - " + death_text
+    if birth is None:
+        birth_text = "?"
+    else:
+        birth_text = str(birth)
+    return birth_text + " - " + text_or_blank(death)
 
 
 @app.route("/api/tree")
@@ -112,19 +122,22 @@ def tree_data():
         tree[p["id"]] = {
             "id": p["id"],
             "data": {
-                "first name": p["forenames"] or "",
-                "last name": p["surname"] or "",
-                "birthday": "" if p["birth"] is None else str(p["birth"]),
+                "first name": text_or_blank(p["forenames"]),
+                "last name": text_or_blank(p["surname"]),
+                "birthday": text_or_blank(p["birth"]),
                 "years": years_text(p["birth"], p["death"]),
                 "gender": "",
             },
             "rels": {"parents": [], "spouses": [], "children": []},
         }
 
-    # group the children by family
+    # group the children by family, e.g. kids["@F1@"] = ["@I123@", "@I456@"]
     kids = {}
     for link in links:
-        kids.setdefault(link["family_id"], []).append(link["child_id"])
+        family = link["family_id"]
+        if family not in kids:
+            kids[family] = []
+        kids[family].append(link["child_id"])
 
     # fill in the relationships from each family
     for fam in families:
