@@ -60,6 +60,18 @@
       margin: 0; font-size: 13px; color: var(--line);
     }
 
+    /* recently viewed people, bottom left */
+    #recent {
+      position: fixed; bottom: 36px; left: 28px; right: 348px; z-index: 10;
+      margin: 0; font-size: 14px;
+    }
+    #recent .label { color: var(--line); margin-right: 8px; }
+    #recent a {
+      margin-right: 14px; color: var(--ink); cursor: pointer;
+      text-decoration: underline dotted;
+    }
+    #recent a:hover { color: var(--highlight); }
+
     #FamilyChart { width: calc(100vw - 320px); height: 100vh; }
 
     /* details panel on the right */
@@ -134,6 +146,7 @@
     <button id="set-home">Set as home</button>
     <p id="showing"></p>
   </header>
+  <p id="recent"></p>
   <p id="hint">Click on anyone to centre the tree on them</p>
 
   <!-- details about the selected person (filled in by showDetails below) -->
@@ -485,6 +498,7 @@
         setRelations(id)
         showDetails(id)
         updateHomeButtons()
+        addToRecent(id)
 
         // the "Showing the family of ..." text in the header
         const showing = document.getElementById("showing")
@@ -552,7 +566,89 @@
       })
 
       // ============================================================
-      // 9. Start the page
+      // 9. Recently viewed people
+      // ============================================================
+
+      const recentBox = document.getElementById("recent")
+      const maxRecent = 6   // how many people to show in the list
+
+      // the list of IDs, most recent first. The first one is always the person on screen now.
+      // like the home person, it's saved in the browser so it's still there after a refresh
+      let recentIds = loadSavedRecent()
+
+      function loadSavedRecent() {
+        try {
+          const saved = localStorage.getItem("recentPeople")
+          if (saved) {
+            // the list is saved as text, so turn it back into a list,
+            // and only keep IDs that are still in the data
+            const list = []
+            for (const id of JSON.parse(saved)) {
+              if (people[id]) {
+                list.push(id)
+              }
+            }
+            return list
+          }
+        } catch (error) {
+          // saving isn't allowed, or the saved text was broken
+        }
+        return []
+      }
+
+      function saveRecent() {
+        try {
+          localStorage.setItem("recentPeople", JSON.stringify(recentIds))
+        } catch (error) {
+          // saving isn't allowed, so it only lasts until the page is closed
+        }
+      }
+
+      // put someone at the front of the list
+      function addToRecent(id) {
+        const newList = [id]
+        for (const oldId of recentIds) {
+          // skip them if they were already in the list, so they don't appear twice,
+          // and stop once the list is full (+1 because the person on screen isn't shown)
+          if (oldId !== id && newList.length < maxRecent + 1) {
+            newList.push(oldId)
+          }
+        }
+        recentIds = newList
+        saveRecent()
+        showRecent()
+      }
+
+      // show the list as clickable names, leaving out the person on screen now
+      function showRecent() {
+        recentBox.innerHTML = ""
+        const label = document.createElement("span")
+        label.className = "label"
+        label.textContent = "Recently viewed:"
+        recentBox.appendChild(label)
+
+        if (recentIds.length <= 1) {
+          const none = document.createElement("span")
+          none.className = "label"
+          none.textContent = "nobody yet"
+          recentBox.appendChild(none)
+          return
+        }
+
+        for (let i = 1; i < recentIds.length; i++) {
+          const id = recentIds[i]
+          const link = document.createElement("a")
+          link.textContent = fullName(id)
+          link.title = people[id].data.years
+          link.addEventListener("click", function () {
+            showFamilyOf(id)
+          })
+          recentBox.appendChild(link)
+        }
+      }
+
+      // ============================================================
+      // 10. Start the page
       // ============================================================
 
       // who to start on: the ?id= in the address bar first, then the saved home person,
