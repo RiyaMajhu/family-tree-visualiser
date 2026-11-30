@@ -52,6 +52,13 @@
     #set-home:disabled { opacity: 0.4; cursor: default; }
     #set-home:disabled:hover { border-color: var(--line); color: var(--ink); }
 
+    #generations-label { font-size: 14px; color: var(--line); }
+    #generations {
+      margin-left: 6px; padding: 4px 6px; font-size: 14px; font-family: inherit;
+      color: var(--ink); background: transparent;
+      border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
+    }
+
     #showing { margin: 0 0 0 auto; font-size: 15px; }
     #showing strong { font-family: "Libre Baskerville", serif; }
 
@@ -144,6 +151,13 @@
     <datalist id="people"></datalist>
     <button id="home">Home</button>
     <button id="set-home">Set as home</button>
+    <label id="generations-label">Generations
+      <select id="generations">
+        <option value="1">1</option>
+        <option value="2" selected>2</option>
+        <option value="3">3</option>
+      </select>
+    </label>
     <p id="showing"></p>
   </header>
   <p id="recent"></p>
@@ -251,11 +265,15 @@
         const main = people[mainId]
         addLabel(mainId, "Selected person")
 
-        // parents and grandparents
+        // parents, grandparents and great-grandparents
         for (const parent of main.rels.parents) {
           addLabel(parent, byGender(parent, "Father", "Mother", "Parent"))
           for (const grandparent of people[parent].rels.parents) {
             addLabel(grandparent, byGender(grandparent, "Grandfather", "Grandmother", "Grandparent"))
+            // great-grandparents, shown when 3 generations are picked
+            for (const greatGrandparent of people[grandparent].rels.parents) {
+              addLabel(greatGrandparent, byGender(greatGrandparent, "Great-grandfather", "Great-grandmother", "Great-grandparent"))
+            }
           }
         }
 
@@ -284,7 +302,7 @@
           addLabel(partner, byGender(partner, "Husband", "Wife", "Partner"))
         }
 
-        // children, their partners, and grandchildren
+        // children, their partners, grandchildren and great-grandchildren
         for (const child of main.rels.children) {
           addLabel(child, byGender(child, "Son", "Daughter", "Child"))
           for (const partner of people[child].rels.spouses) {
@@ -294,6 +312,10 @@
             addLabel(grandchild, byGender(grandchild, "Grandson", "Granddaughter", "Grandchild"))
             for (const partner of people[grandchild].rels.spouses) {
               addLabel(partner, "Grandchild's partner")
+            }
+            // great-grandchildren, shown when 3 generations are picked
+            for (const greatGrandchild of people[grandchild].rels.children) {
+              addLabel(greatGrandchild, byGender(greatGrandchild, "Great-grandson", "Great-granddaughter", "Great-grandchild"))
             }
           }
         }
@@ -438,7 +460,7 @@
       const chart = f3.createChart("#FamilyChart", data)
         .setCardXSpacing(250)
         .setCardYSpacing(150)
-        .setAncestryDepth(2)          // show 2 generations above
+        .setAncestryDepth(2)          // show 2 generations above (can be changed with the selector)
         .setProgenyDepth(2)           // show 2 generations below
         .setShowSiblingsOfMain(true)  // show brothers and sisters
 
@@ -648,7 +670,22 @@
       }
 
       // ============================================================
-      // 10. Start the page
+      // 10. How many generations are shown
+      // ============================================================
+
+      const generationsBox = document.getElementById("generations")
+
+      generationsBox.addEventListener("change", function () {
+        // the value comes from the dropdown as text ("1", "2" or "3"), so turn it into a number
+        const generations = Number(generationsBox.value)
+        chart.setAncestryDepth(generations)
+        chart.setProgenyDepth(generations)
+        // redraw the tree, zoomed so the whole thing fits on screen
+        chart.updateTree({ tree_position: "fit" })
+      })
+
+      // ============================================================
+      // 11. Start the page
       // ============================================================
 
       // who to start on: the ?id= in the address bar first, then the saved home person,
