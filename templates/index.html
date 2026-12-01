@@ -25,30 +25,31 @@
 
     header {
       position: fixed; top: 0; left: 0; right: 0; z-index: 10;
-      display: flex; align-items: baseline; gap: 24px;
+      display: flex; align-items: center; gap: 14px;
       padding: 16px 28px 12px;
       background: var(--paper);
       border-bottom: 1px solid var(--line);
     }
+    header > * { white-space: nowrap; flex-shrink: 0; }
     header h1 {
       margin: 0;
       font-family: "Libre Baskerville", serif;
       font-size: 22px; font-weight: 700;
     }
     #search {
-      width: 300px; padding: 6px 2px; font-size: 15px;
+      width: 220px; padding: 6px 2px; font-size: 15px;
       font-family: inherit; color: var(--ink);
       background: transparent;
       border: none; border-bottom: 1px solid var(--line); outline: none;
     }
     #search:focus { border-bottom-color: var(--highlight); }
 
-    #home, #set-home {
+    #home, #set-home, #save-image, #print-tree {
       padding: 6px 14px; font-size: 14px; font-family: inherit;
       color: var(--ink); background: transparent;
       border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
     }
-    #home:hover, #set-home:hover { border-color: var(--highlight); color: var(--highlight); }
+    #home:hover, #set-home:hover, #save-image:hover, #print-tree:hover { border-color: var(--highlight); color: var(--highlight); }
     #set-home:disabled { opacity: 0.4; cursor: default; }
     #set-home:disabled:hover { border-color: var(--line); color: var(--ink); }
 
@@ -59,7 +60,10 @@
       border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
     }
 
-    #showing { margin: 0 0 0 auto; font-size: 15px; }
+    #showing {
+      margin: 0 0 0 auto; font-size: 15px;
+      white-space: normal; flex-shrink: 1; text-align: right;   /* long names can wrap */
+    }
     #showing strong { font-family: "Libre Baskerville", serif; }
 
     #hint {
@@ -140,7 +144,22 @@
       font-size: 12px; font-style: italic; color: var(--highlight);
     }
 
-    .f3 .link { stroke: var(--line); }
+    .f3 .link { stroke: #8c7f6a !important; }
+    /* the picture used for printing is hidden on screen */
+    #print-picture { display: none; }
+
+    /* when printing (or saving as PDF), only show the title and a picture of the tree */
+    @media print {
+      @page { size: landscape; margin: 10mm; }
+      header { position: static; border-bottom: none; }
+      #search, #home, #set-home, #generations-label, #save-image, #print-tree,
+      #details, #recent, #hint, #FamilyChart { display: none !important; }
+      /* make the picture as big as possible while still fitting on one page */
+      #print-picture {
+        display: block !important; margin: 0 auto;
+        max-width: 100%; max-height: 165mm; object-fit: contain;
+      }
+    }
   </style>
 </head>
 <body>
@@ -158,8 +177,13 @@
         <option value="3">3</option>
       </select>
     </label>
+    <button id="save-image">Save image</button>
+    <button id="print-tree">Print / PDF</button>
     <p id="showing"></p>
   </header>
+  <!-- a picture of the tree, only shown when printing -->
+  <img id="print-picture" alt="">
+
   <p id="recent"></p>
   <p id="hint">Click on anyone to centre the tree on them</p>
 
@@ -171,6 +195,8 @@
 
   <script src="https://unpkg.com/d3@7.9.0/dist/d3.min.js"></script>
   <script src="https://unpkg.com/family-chart@0.9.0/dist/family-chart.min.js"></script>
+  <!-- html-to-image turns part of the page into a picture, used for "Save as image" -->
+  <script src="https://cdn.jsdelivr.net/npm/html-to-image@1.11.13/dist/html-to-image.js"></script>
   <script>
     // ============================================================
     // 1. Load the data from Flask, then set everything up
@@ -257,9 +283,12 @@
       }
 
       function setRelations(mainId) {
-        // clear the old labels
+        // clear the old labels.
+        // also add any "unknown parent" boxes the chart has made to the people list,
+        // so looking them up below doesn't crash
         for (const person of data) {
           person.data.relation = ""
+          people[person.id] = person
         }
 
         const main = people[mainId]
@@ -685,7 +714,54 @@
       })
 
       // ============================================================
-      // 11. Start the page
+      // 11. Saving the tree as an image, or printing it
+      // ============================================================
+
+      // zoom the tree so it all fits on screen, wait a moment for it to finish,
+      // then turn the tree area into a PNG picture and pass it on to the next step
+      function makeTreePicture(nextStep) {
+        chart.updateTree({ tree_position: "fit", transition_time: 0 })
+        setTimeout(function () {
+          // family-chart draws the lines white and the page's style turns them grey,
+          // but the picture library uses the white, so set the grey colour directly first
+          for (const line of document.querySelectorAll("#FamilyChart path.link")) {
+            line.setAttribute("stroke", "#8c7f6a")
+          }
+          const treeArea = document.getElementById("FamilyChart")
+          htmlToImage.toPng(treeArea, { backgroundColor: "#efe9dc" })
+            .then(nextStep)
+            .catch(function (error) {
+              alert("Sorry, the picture of the tree couldn't be made.")
+              console.log(error)
+            })
+        }, 300)
+      }
+
+      // "Save image": download the picture as a .png file
+      document.getElementById("save-image").addEventListener("click", function () {
+        makeTreePicture(function (picture) {
+          // make a hidden download link and click it, so the browser saves the file
+          const link = document.createElement("a")
+          link.download = "Family tree of " + fullName(currentId) + ".png"
+          link.href = picture
+          link.click()
+        })
+      })
+
+      // "Print / PDF": put the picture on the page (only visible when printing), then open
+      // the browser's print window, which also has a "Save as PDF" option
+      document.getElementById("print-tree").addEventListener("click", function () {
+        makeTreePicture(function (picture) {
+          const printPicture = document.getElementById("print-picture")
+          printPicture.onload = function () {
+            window.print()
+          }
+          printPicture.src = picture
+        })
+      })
+
+      // ============================================================
+      // 12. Start the page
       // ============================================================
 
       // who to start on: the ?id= in the address bar first, then the saved home person,
