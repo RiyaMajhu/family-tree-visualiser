@@ -1,6 +1,6 @@
 import pytest
 
-from app import app, get_connection
+from app import app
 
 ELIZABETH = "@I122593541858@"      # Elizabeth Anne Wickham, both parents recorded
 THOMAS = "@I122596874619@"         # Thomas Huxtable, married twice
@@ -18,13 +18,9 @@ def add(client, person_id, details):
     return client.post(f"/person/{person_id}/add", json=details)
 
 
-def remove_person(person_id):
-    # tidy up after a test, so the tests don't leave made-up people in the database
-    with get_connection() as conn:
-        conn.execute("DELETE FROM family_children WHERE child_id = %s", (person_id,))
-        conn.execute("UPDATE families SET father_id = NULL WHERE father_id = %s", (person_id,))
-        conn.execute("UPDATE families SET mother_id = NULL WHERE mother_id = %s", (person_id,))
-        conn.execute("DELETE FROM people WHERE id = %s", (person_id,))
+def remove(client, person_id):
+    # the same request the "Remove this person" button sends
+    return client.delete(f"/person/{person_id}")
 
 
 # ---------- the form is checked first ----------
@@ -72,4 +68,26 @@ def test_add_son_with_a_partner(client):
         child_ids = [child["id"] for child in with_beneba["children"]]
         assert new_id in child_ids
     finally:
-        remove_person(new_id)
+        # tidy up, so the tests don't leave made-up people in the database
+        remove(client, new_id)
+
+
+# ---------- removing someone ----------
+
+def test_cant_remove_people_from_the_spreadsheet(client):
+    response = remove(client, THOMAS)
+    assert response.status_code == 400
+
+
+def test_removed_person_is_gone(client):
+    new_id = add(client, THOMAS, {"relation": "son", "forenames": "Test", "partner": BENEBA}).get_json()["id"]
+
+    response = remove(client, new_id)
+    assert response.status_code == 200
+
+    # they shouldn't exist any more, or be listed as Thomas's child
+    assert client.get(f"/person/{new_id}").status_code == 404
+    data = client.get(f"/person/{THOMAS}").get_json()
+    for partnership in data["partnerships"]:
+        for child in partnership["children"]:
+            assert child["id"] != new_id

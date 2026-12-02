@@ -115,6 +115,11 @@
       border: none; border-radius: 2px; cursor: pointer;
     }
     #add-message { color: var(--highlight); }
+    #remove-person {
+      margin-top: 4px; padding: 0; font-size: 13px; font-family: inherit;
+      color: var(--highlight); background: none; border: none;
+      text-decoration: underline; cursor: pointer;
+    }
     #details h3 {
       margin: 18px 0 6px; padding-bottom: 3px;
       font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
@@ -207,6 +212,9 @@
   <aside id="details">
     <!-- details about the selected person (filled in by showDetails below) -->
     <div id="details-info"></div>
+
+    <!-- only shown for people added on the website -->
+    <button id="remove-person" type="button">Remove this person</button>
 
     <!-- form for adding a new relative of the selected person -->
     <form id="add-form">
@@ -826,7 +834,7 @@
       })
 
       // ============================================================
-      // 12. Adding a relative
+      // 12. Adding and removing people
       // ============================================================
 
       const addForm = document.getElementById("add-form")
@@ -834,6 +842,7 @@
       const partnerBox = document.getElementById("add-partner")
       const partnerLabel = document.getElementById("add-partner-label")
       const addMessage = document.getElementById("add-message")
+      const removeButton = document.getElementById("remove-person")
       let missingParent = false   // true when an "ADD" box was clicked
 
       // only show "Other parent" when adding a son or daughter
@@ -865,6 +874,13 @@
           partnerBox.appendChild(option)
         }
         updatePartnerChoice()
+
+        // only people added on the website (IDs starting @NEW) can be removed
+        if (id.startsWith("@NEW")) {
+          removeButton.style.display = "inline"
+        } else {
+          removeButton.style.display = "none"
+        }
       }
 
       // clicking an "ADD" box: go to the person it's attached to,
@@ -917,6 +933,35 @@
               // reload the page on the same person, so the tree is rebuilt
               // from the database with the new person in it
               window.location.href = "/?id=" + encodeURIComponent(currentId)
+            }
+          })
+      })
+
+      // remove the person on screen, e.g. if they were added by mistake
+      removeButton.addEventListener("click", function () {
+        if (!confirm("Remove " + fullName(currentId) + " from the tree?")) {
+          return
+        }
+
+        // after removing them, show one of their relatives (or the home person)
+        const person = people[currentId]
+        let goTo = real(person.rels.parents)[0] || real(person.rels.spouses)[0] || real(person.rels.children)[0]
+        if (!goTo) {
+          goTo = homeId
+        }
+        if (goTo === currentId) {
+          goTo = data[0].id
+        }
+
+        fetch("/person/" + encodeURIComponent(currentId), { method: "DELETE" })
+          .then(function (response) {
+            return response.json()
+          })
+          .then(function (result) {
+            if (result.error) {
+              addMessage.textContent = result.error
+            } else {
+              window.location.href = "/?id=" + encodeURIComponent(goTo)
             }
           })
       })

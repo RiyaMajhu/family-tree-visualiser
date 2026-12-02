@@ -350,5 +350,59 @@ def add_relative(person_id):
     return jsonify({"id": new_id})
 
 
+# ============================================================
+# Removing a person (only people added on the website)
+# ============================================================
+
+def tidy_family(cur, family_id):
+    # after someone is removed, delete their family if it's now pointless:
+    # no parents left, or one parent with no children
+    cur.execute("SELECT father_id, mother_id FROM families WHERE id = %s", (family_id,))
+    family = cur.fetchone()
+    parents = 0
+    if family["father_id"]:
+        parents += 1
+    if family["mother_id"]:
+        parents += 1
+
+    cur.execute("SELECT COUNT(*) AS total FROM family_children WHERE family_id = %s", (family_id,))
+    children = cur.fetchone()["total"]
+
+    if parents == 0 or (parents == 1 and children == 0):
+        cur.execute("DELETE FROM family_children WHERE family_id = %s", (family_id,))
+        cur.execute("DELETE FROM families WHERE id = %s", (family_id,))
+
+
+@app.route("/person/<person_id>", methods=["DELETE"])
+def remove_person(person_id):
+    # only people added on the website can be removed, so the original data stays safe
+    if not person_id.startswith("@NEW"):
+        return jsonify({"error": "Only people added on the website can be removed"}), 400
+
+    with get_connection() as conn:
+        cur = conn.cursor()
+
+        cur.execute("SELECT id FROM people WHERE id = %s", (person_id,))
+        if cur.fetchone() is None:
+            return jsonify({"error": "Person not found"}), 404
+
+        # every family they are in, as a parent or a child
+        cur.execute("SELECT id FROM families WHERE father_id = %s OR mother_id = %s", (person_id, person_id))
+        family_ids = [row["id"] for row in cur.fetchall()]
+        cur.execute("SELECT family_id FROM family_children WHERE child_id = %s", (person_id,))
+        family_ids += [row["family_id"] for row in cur.fetchall()]
+
+        # take them out of those families, then delete them
+        cur.execute("UPDATE families SET father_id = NULL WHERE father_id = %s", (person_id,))
+        cur.execute("UPDATE families SET mother_id = NULL WHERE mother_id = %s", (person_id,))
+        cur.execute("DELETE FROM family_children WHERE child_id = %s", (person_id,))
+        cur.execute("DELETE FROM people WHERE id = %s", (person_id,))
+
+        for family_id in family_ids:
+            tidy_family(cur, family_id)
+
+    return jsonify({"removed": person_id})
+
+
 if __name__ == "__main__":
     app.run(debug=True)
