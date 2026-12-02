@@ -132,7 +132,7 @@
     #details a { color: var(--ink); cursor: pointer; text-decoration: underline dotted; }
     #details a:hover { color: var(--highlight); }
 
-    .f3 {
+    #FamilyChart.f3 {
       --background-color: var(--paper);
       --text-color: var(--ink);
       --male-color: var(--male);
@@ -141,7 +141,7 @@
     }
 
     /* flat cards with a thin border, like boxes on a hand-drawn tree */
-    .f3 div.card .card-inner {
+    #FamilyChart.f3 div.card .card-inner {
       border-radius: 2px !important;
       border: 1px solid var(--line);
       box-shadow: none !important;
@@ -150,23 +150,23 @@
       font-family: "Source Sans 3", sans-serif;
     }
     /* the name (first line on each card) */
-    .f3 div.card .card-inner > div:first-child {
+    #FamilyChart.f3 div.card .card-inner > div:first-child {
       font-family: "Libre Baskerville", serif;
       font-size: 14px;
     }
 
     /* the person the tree is centred on */
-    .f3 div.card.card-main .card-inner {
+    #FamilyChart.f3 div.card.card-main .card-inner {
       border: 2px solid var(--highlight);
     }
 
     /* the relationship label, e.g. "Father" or "Half-sister" */
-    .f3 div.card .card-inner > div:last-child {
+    #FamilyChart.f3 div.card .card-inner > div:last-child {
       margin-top: 3px;
       font-size: 12px; font-style: italic; color: var(--highlight);
     }
 
-    .f3 .link { stroke: #8c7f6a !important; }
+    #FamilyChart.f3 .link { stroke: #8c7f6a !important; }
     /* the picture used for printing is hidden on screen */
     #print-picture { display: none; }
 
