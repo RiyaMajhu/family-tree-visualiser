@@ -1,6 +1,6 @@
 import psycopg
 from psycopg.rows import dict_row
-from flask import Flask, jsonify, render_template
+from flask import Flask, jsonify, render_template, request
 from db_config import DB_SETTINGS
 
 app = Flask(__name__)
@@ -126,7 +126,7 @@ def tree_data():
                 "last name": text_or_blank(p["surname"]),
                 "birthday": text_or_blank(p["birth"]),
                 "years": years_text(p["birth"], p["death"]),
-                "gender": "",
+                "gender": text_or_blank(p["gender"]),   # only filled in for people added on the website
             },
             "rels": {"parents": [], "spouses": [], "children": []},
         }
@@ -144,7 +144,7 @@ def tree_data():
         dad = fam["father_id"]
         mum = fam["mother_id"]
 
-        # the data has no gender column, so we use the family role
+        # the spreadsheet has no gender column, so we use the family role
         if dad:
             tree[dad]["data"]["gender"] = "M"
         if mum:
@@ -161,6 +161,193 @@ def tree_data():
                     tree[parent]["rels"]["children"].append(child)
 
     return jsonify(list(tree.values()))
+
+
+# ============================================================
+# Adding a new relative
+# ============================================================
+
+# what each choice on the form means: (type of relative, their gender)
+RELATIONS = {
+    "father": ("parent", "M"),
+    "mother": ("parent", "F"),
+    "husband": ("partner", "M"),
+    "wife": ("partner", "F"),
+    "son": ("child", "M"),
+    "daughter": ("child", "F"),
+}
+
+
+def year_or_none(text):
+    # "1901" -> 1901, "" -> None, anything else -> "bad"
+    text = text.strip()
+    if text == "":
+        return None
+    if not text.isdigit():
+        return "bad"
+    return int(text)
+
+
+def make_new_id(cur, table, start):
+    # new IDs look like @NEW1@, @NEW2@ ... (people) or @FNEW1@ ... (families),
+    # so they can't clash with the IDs from the spreadsheet.
+    # try 1, 2, 3 ... until we find one that isn't used yet
+    number = 1
+    while True:
+        new_id = start + str(number) + "@"
+        cur.execute("SELECT id FROM " + table + " WHERE id = %s", (new_id,))
+        if cur.fetchone() is None:
+            return new_id
+        number += 1
+
+
+def get_gender(cur, person_id):
+    # use the gender column if it's set, otherwise work it out from their family role
+    cur.execute("SELECT gender FROM people WHERE id = %s", (person_id,))
+    gender = cur.fetchone()["gender"]
+    if gender:
+        return gender
+    cur.execute("SELECT id FROM families WHERE father_id = %s", (person_id,))
+    if cur.fetchone():
+        return "M"
+    cur.execute("SELECT id FROM families WHERE mother_id = %s", (person_id,))
+    if cur.fetchone():
+        return "F"
+    return None
+
+
+def create_family(cur, parent_id, parent_gender):
+    # a new family with just one parent filled in, returns the new family's ID
+    family_id = make_new_id(cur, "families", "@FNEW")
+    if parent_gender == "M":
+        cur.execute("INSERT INTO families (id, father_id) VALUES (%s, %s)", (family_id, parent_id))
+    else:
+        cur.execute("INSERT INTO families (id, mother_id) VALUES (%s, %s)", (family_id, parent_id))
+    return family_id
+
+
+def fill_parent(cur, family_id, parent_id, parent_gender):
+    # put someone into the empty father or mother slot of a family
+    if parent_gender == "M":
+        cur.execute("UPDATE families SET father_id = %s WHERE id = %s", (parent_id, family_id))
+    else:
+        cur.execute("UPDATE families SET mother_id = %s WHERE id = %s", (parent_id, family_id))
+
+
+def find_family_without_partner(cur, person_id):
+    # a family where this person is a parent but the other parent isn't known
+    cur.execute("""
+        SELECT id FROM families
+        WHERE (father_id = %s AND mother_id IS NULL)
+           OR (mother_id = %s AND father_id IS NULL)
+    """, (person_id, person_id))
+    return cur.fetchone()
+
+
+@app.route("/person/<person_id>/add", methods=["POST"])
+def add_relative(person_id):
+    form = request.get_json()
+    relation = form.get("relation", "")
+    forenames = form.get("forenames", "").strip()
+    surname = form.get("surname", "").strip()
+    birth = year_or_none(form.get("birth", ""))
+    death = year_or_none(form.get("death", ""))
+    partner_id = form.get("partner", "")   # only used for a son or daughter
+    # True when the user clicked an "ADD" box, which means
+    # "this is the missing other parent of their children"
+    missing_parent = form.get("missing_parent", False)
+
+    # check the form first
+    if relation not in RELATIONS:
+        return jsonify({"error": "Please pick how they are related"}), 400
+    if forenames == "":
+        return jsonify({"error": "Please enter their first name"}), 400
+    if birth == "bad" or death == "bad":
+        return jsonify({"error": "Years must be numbers, e.g. 1901"}), 400
+
+    kind, gender = RELATIONS[relation]
+
+    with get_connection() as conn:
+        cur = conn.cursor()
+
+        cur.execute("SELECT id FROM people WHERE id = %s", (person_id,))
+        if cur.fetchone() is None:
+            return jsonify({"error": "Person not found"}), 404
+
+        # work out where the new person goes BEFORE adding anything,
+        # so nothing gets saved if there's a problem
+        if kind == "parent":
+            # the family they were born into (same query as in person() above)
+            cur.execute("""
+                SELECT f.id, f.father_id, f.mother_id
+                FROM family_children fc
+                JOIN families f ON f.id = fc.family_id
+                WHERE fc.child_id = %s
+            """, (person_id,))
+            birth_family = cur.fetchone()
+            if birth_family:
+                if gender == "M" and birth_family["father_id"]:
+                    return jsonify({"error": "They already have a father recorded"}), 400
+                if gender == "F" and birth_family["mother_id"]:
+                    return jsonify({"error": "They already have a mother recorded"}), 400
+
+        elif kind == "partner":
+            my_gender = get_gender(cur, person_id)
+            if my_gender == gender:
+                # the database stores each couple as a father and a mother
+                return jsonify({"error": "A partner must be the opposite gender in this version"}), 400
+            open_family = None
+            if missing_parent:
+                open_family = find_family_without_partner(cur, person_id)
+
+        else:  # child
+            my_gender = get_gender(cur, person_id)
+            if partner_id:
+                # the family this person has with the partner picked on the form
+                cur.execute("""
+                    SELECT id FROM families
+                    WHERE (father_id = %s AND mother_id = %s) OR (father_id = %s AND mother_id = %s)
+                """, (person_id, partner_id, partner_id, person_id))
+                child_family = cur.fetchone()
+                if child_family is None:
+                    return jsonify({"error": "Those two people aren't partners"}), 400
+            else:
+                child_family = find_family_without_partner(cur, person_id)
+                if child_family is None and my_gender is None:
+                    return jsonify({"error": "Please add a partner for this person first, "
+                                             "so we know if they are the father or mother"}), 400
+
+        # now save the new person
+        new_id = make_new_id(cur, "people", "@NEW")
+        cur.execute(
+            "INSERT INTO people (id, forenames, surname, birth, death, gender) VALUES (%s, %s, %s, %s, %s, %s)",
+            (new_id, forenames, surname, birth, death, gender),
+        )
+
+        # and link them to the family
+        if kind == "parent":
+            if birth_family:
+                fill_parent(cur, birth_family["id"], new_id, gender)
+            else:
+                family_id = create_family(cur, new_id, gender)
+                cur.execute("INSERT INTO family_children VALUES (%s, %s)", (family_id, person_id))
+
+        elif kind == "partner":
+            if open_family:
+                # fill in the missing parent of the family they already have
+                fill_parent(cur, open_family["id"], new_id, gender)
+            else:
+                family_id = create_family(cur, person_id, "F" if gender == "M" else "M")
+                fill_parent(cur, family_id, new_id, gender)
+
+        else:  # child
+            if child_family:
+                family_id = child_family["id"]
+            else:
+                family_id = create_family(cur, person_id, my_gender)
+            cur.execute("INSERT INTO family_children VALUES (%s, %s)", (family_id, new_id))
+
+    return jsonify({"id": new_id})
 
 
 if __name__ == "__main__":

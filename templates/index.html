@@ -98,6 +98,23 @@
       margin: 0; font-family: "Libre Baskerville", serif; font-size: 20px;
     }
     #details .years { margin: 4px 0 16px; color: var(--line); }
+
+    /* the "Add a relative" form under the details */
+    #add-form { margin-top: 28px; }
+    #add-form label { display: block; margin: 8px 0; color: var(--line); }
+    #add-form input, #add-form select {
+      display: block; width: 100%; box-sizing: border-box; margin-top: 3px;
+      padding: 5px 6px; font-size: 14px; font-family: inherit; color: var(--ink);
+      background: #f7f3ea; border: 1px solid #cfc5b2; border-radius: 2px;
+    }
+    #add-form .years-row { display: flex; gap: 10px; }
+    #add-form .years-row label { flex: 1; }
+    #add-form button {
+      margin-top: 6px; padding: 6px 18px; font-size: 14px; font-family: inherit;
+      color: var(--paper); background: var(--highlight);
+      border: none; border-radius: 2px; cursor: pointer;
+    }
+    #add-message { color: var(--highlight); }
     #details h3 {
       margin: 18px 0 6px; padding-bottom: 3px;
       font-size: 12px; text-transform: uppercase; letter-spacing: 1px;
@@ -187,8 +204,37 @@
   <p id="recent"></p>
   <p id="hint">Click on anyone to centre the tree on them</p>
 
-  <!-- details about the selected person (filled in by showDetails below) -->
-  <aside id="details"></aside>
+  <aside id="details">
+    <!-- details about the selected person (filled in by showDetails below) -->
+    <div id="details-info"></div>
+
+    <!-- form for adding a new relative of the selected person -->
+    <form id="add-form">
+      <h3>Add a relative</h3>
+      <label>Their relation to this person
+        <select id="add-relation">
+          <option value="father">Father</option>
+          <option value="mother">Mother</option>
+          <option value="husband">Husband</option>
+          <option value="wife">Wife</option>
+          <option value="son">Son</option>
+          <option value="daughter">Daughter</option>
+        </select>
+      </label>
+      <!-- only shown for a son or daughter -->
+      <label id="add-partner-label">Other parent
+        <select id="add-partner"></select>
+      </label>
+      <label>First names <input id="add-forenames"></label>
+      <label>Surname <input id="add-surname"></label>
+      <div class="years-row">
+        <label>Born <input id="add-birth" placeholder="e.g. 1901"></label>
+        <label>Died <input id="add-death"></label>
+      </div>
+      <button type="submit">Add</button>
+      <p id="add-message"></p>
+    </form>
+  </aside>
 
   <!-- the tree gets drawn in here -->
   <div id="FamilyChart" class="f3"></div>
@@ -238,10 +284,22 @@
         }
       }
 
+      // family-chart puts its own "ADD" boxes into the parents/partners lists,
+      // so this gives back a list of IDs without them, e.g. real(person.rels.parents)
+      function real(ids) {
+        const realIds = []
+        for (const id of ids) {
+          if (people[id] && !people[id].to_add) {
+            realIds.push(id)
+          }
+        }
+        return realIds
+      }
+
       // do two people have exactly the same two parents?
       function sameParents(idA, idB) {
-        const parentsA = people[idA].rels.parents
-        const parentsB = people[idB].rels.parents
+        const parentsA = real(people[idA].rels.parents)
+        const parentsB = real(people[idB].rels.parents)
         if (parentsA.length !== 2 || parentsB.length !== 2) {
           return false
         }
@@ -295,20 +353,20 @@
         addLabel(mainId, "Selected person")
 
         // parents, grandparents and great-grandparents
-        for (const parent of main.rels.parents) {
+        for (const parent of real(main.rels.parents)) {
           addLabel(parent, byGender(parent, "Father", "Mother", "Parent"))
-          for (const grandparent of people[parent].rels.parents) {
+          for (const grandparent of real(people[parent].rels.parents)) {
             addLabel(grandparent, byGender(grandparent, "Grandfather", "Grandmother", "Grandparent"))
             // great-grandparents, shown when 3 generations are picked
-            for (const greatGrandparent of people[grandparent].rels.parents) {
+            for (const greatGrandparent of real(people[grandparent].rels.parents)) {
               addLabel(greatGrandparent, byGender(greatGrandparent, "Great-grandfather", "Great-grandmother", "Great-grandparent"))
             }
           }
         }
 
         // siblings, and step-parents
-        for (const parent of main.rels.parents) {
-          for (const sibling of people[parent].rels.children) {
+        for (const parent of real(main.rels.parents)) {
+          for (const sibling of real(people[parent].rels.children)) {
             if (sibling === mainId) {
               continue
             }
@@ -319,31 +377,31 @@
             }
           }
           // a parent's other partners are step-parents
-          for (const partner of people[parent].rels.spouses) {
-            if (!main.rels.parents.includes(partner)) {
+          for (const partner of real(people[parent].rels.spouses)) {
+            if (!real(main.rels.parents).includes(partner)) {
               addLabel(partner, byGender(partner, "Stepfather", "Stepmother", "Step-parent"))
             }
           }
         }
 
         // partners
-        for (const partner of main.rels.spouses) {
+        for (const partner of real(main.rels.spouses)) {
           addLabel(partner, byGender(partner, "Husband", "Wife", "Partner"))
         }
 
         // children, their partners, grandchildren and great-grandchildren
-        for (const child of main.rels.children) {
+        for (const child of real(main.rels.children)) {
           addLabel(child, byGender(child, "Son", "Daughter", "Child"))
-          for (const partner of people[child].rels.spouses) {
+          for (const partner of real(people[child].rels.spouses)) {
             addLabel(partner, byGender(partner, "Son-in-law", "Daughter-in-law", "Child's partner"))
           }
-          for (const grandchild of people[child].rels.children) {
+          for (const grandchild of real(people[child].rels.children)) {
             addLabel(grandchild, byGender(grandchild, "Grandson", "Granddaughter", "Grandchild"))
-            for (const partner of people[grandchild].rels.spouses) {
+            for (const partner of real(people[grandchild].rels.spouses)) {
               addLabel(partner, "Grandchild's partner")
             }
             // great-grandchildren, shown when 3 generations are picked
-            for (const greatGrandchild of people[grandchild].rels.children) {
+            for (const greatGrandchild of real(people[grandchild].rels.children)) {
               addLabel(greatGrandchild, byGender(greatGrandchild, "Great-grandson", "Great-granddaughter", "Great-grandchild"))
             }
           }
@@ -354,7 +412,7 @@
       // 4. Details panel on the right
       // ============================================================
 
-      const panel = document.getElementById("details")
+      const panel = document.getElementById("details-info")
 
       // add a line of text to the panel, e.g. addText("h3", "Parents")
       function addText(tag, text, className) {
@@ -408,15 +466,15 @@
 
         // parents
         addText("h3", "Parents")
-        addPeopleList(person.rels.parents)
+        addPeopleList(real(person.rels.parents))
 
         // partners, each with the children they had together
         addText("h3", "Partners and children")
         const childrenListed = []
-        for (const partner of person.rels.spouses) {
+        for (const partner of real(person.rels.spouses)) {
           const together = []
-          for (const child of person.rels.children) {
-            if (people[child].rels.parents.includes(partner)) {
+          for (const child of real(person.rels.children)) {
+            if (real(people[child].rels.parents).includes(partner)) {
               together.push(child)
               childrenListed.push(child)
             }
@@ -432,7 +490,7 @@
 
         // children where the other parent isn't known
         const otherChildren = []
-        for (const child of person.rels.children) {
+        for (const child of real(person.rels.children)) {
           if (!childrenListed.includes(child)) {
             otherChildren.push(child)
           }
@@ -441,7 +499,7 @@
           addText("h4", "With an unknown partner")
           addPeopleList(otherChildren)
         }
-        if (person.rels.spouses.length === 0 && otherChildren.length === 0) {
+        if (real(person.rels.spouses).length === 0 && otherChildren.length === 0) {
           addText("p", "None recorded", "note")
         }
 
@@ -449,8 +507,8 @@
         const fullSiblings = []
         const halfSiblings = []
         const halfNotes = {}
-        for (const parent of person.rels.parents) {
-          for (const sibling of people[parent].rels.children) {
+        for (const parent of real(person.rels.parents)) {
+          for (const sibling of real(people[parent].rels.children)) {
             if (sibling === id || fullSiblings.includes(sibling) || halfSiblings.includes(sibling)) {
               continue
             }
@@ -469,9 +527,9 @@
 
         // step-parents: a parent's other partners
         const stepParents = []
-        for (const parent of person.rels.parents) {
-          for (const partner of people[parent].rels.spouses) {
-            if (!person.rels.parents.includes(partner) && !stepParents.includes(partner)) {
+        for (const parent of real(person.rels.parents)) {
+          for (const partner of real(people[parent].rels.spouses)) {
+            if (!real(person.rels.parents).includes(partner) && !stepParents.includes(partner)) {
               stepParents.push(partner)
             }
           }
@@ -498,7 +556,13 @@
         .setStyle("rect")             // plain cards with no person icon
         .setCardDisplay([["first name", "last name"], ["years"], ["relation"]])
         .setOnCardClick(function (event, card) {
-          showFamilyOf(card.data.id)
+          // the "ADD" boxes are made by family-chart for a missing partner,
+          // so clicking one opens the add form instead
+          if (card.data.to_add) {
+            clickedAddBox(card.data)
+          } else {
+            showFamilyOf(card.data.id)
+          }
         })
 
       // ============================================================
@@ -550,6 +614,7 @@
         showDetails(id)
         updateHomeButtons()
         addToRecent(id)
+        resetAddForm(id)
 
         // the "Showing the family of ..." text in the header
         const showing = document.getElementById("showing")
@@ -761,7 +826,103 @@
       })
 
       // ============================================================
-      // 12. Start the page
+      // 12. Adding a relative
+      // ============================================================
+
+      const addForm = document.getElementById("add-form")
+      const relationBox = document.getElementById("add-relation")
+      const partnerBox = document.getElementById("add-partner")
+      const partnerLabel = document.getElementById("add-partner-label")
+      const addMessage = document.getElementById("add-message")
+      let missingParent = false   // true when an "ADD" box was clicked
+
+      // only show "Other parent" when adding a son or daughter
+      function updatePartnerChoice() {
+        const relation = relationBox.value
+        if (relation === "son" || relation === "daughter") {
+          partnerLabel.style.display = "block"
+        } else {
+          partnerLabel.style.display = "none"
+        }
+      }
+
+      // empty the form, and fill "Other parent" with this person's partners
+      function resetAddForm(id) {
+        addForm.reset()
+        addMessage.textContent = ""
+        missingParent = false
+
+        partnerBox.innerHTML = ""
+        const notKnown = document.createElement("option")
+        notKnown.value = ""
+        notKnown.textContent = "Not known"
+        partnerBox.appendChild(notKnown)
+
+        for (const partner of real(people[id].rels.spouses)) {
+          const option = document.createElement("option")
+          option.value = partner
+          option.textContent = fullName(partner)
+          partnerBox.appendChild(option)
+        }
+        updatePartnerChoice()
+      }
+
+      // clicking an "ADD" box: go to the person it's attached to,
+      // and set the form up to add their missing partner
+      function clickedAddBox(addBox) {
+        const partnerOf = addBox.rels.spouses[0]
+        showFamilyOf(partnerOf)
+        if (addBox.data.gender === "M") {
+          relationBox.value = "husband"
+        } else {
+          relationBox.value = "wife"
+        }
+        updatePartnerChoice()
+        missingParent = true
+        addMessage.textContent = "Adding the missing parent of " + fullName(partnerOf) + "'s children"
+        document.getElementById("add-forenames").focus()
+      }
+
+      relationBox.addEventListener("change", function () {
+        missingParent = false
+        updatePartnerChoice()
+      })
+
+      // send the form to Flask, which saves the new person in the database
+      addForm.addEventListener("submit", function (event) {
+        event.preventDefault()   // stop the browser reloading the page itself
+
+        const newPerson = {
+          relation: relationBox.value,
+          forenames: document.getElementById("add-forenames").value,
+          surname: document.getElementById("add-surname").value,
+          birth: document.getElementById("add-birth").value,
+          death: document.getElementById("add-death").value,
+          partner: partnerBox.value,
+          missing_parent: missingParent,
+        }
+
+        fetch("/person/" + encodeURIComponent(currentId) + "/add", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(newPerson),
+        })
+          .then(function (response) {
+            return response.json()
+          })
+          .then(function (result) {
+            if (result.error) {
+              addMessage.textContent = result.error
+            } else {
+              // reload the page on the same person, so the tree is rebuilt
+              // from the database with the new person in it
+              window.location.href = "/?id=" + encodeURIComponent(currentId)
+            }
+          })
+      })
+
+      // ============================================================
+      // 13. Start the page
       // ============================================================
 
       // who to start on: the ?id= in the address bar first, then the saved home person,

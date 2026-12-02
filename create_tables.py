@@ -12,7 +12,8 @@ with psycopg.connect(**DB_SETTINGS) as conn:
                 forenames TEXT,
                 surname   TEXT,
                 birth     INTEGER,
-                death     INTEGER
+                death     INTEGER,
+                gender    TEXT
             )
         """)
 

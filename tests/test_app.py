@@ -55,7 +55,9 @@ def test_unknown_person_gives_404(client):
 # ---------- the /api/tree route ----------
 
 def test_tree_has_everyone(tree):
-    assert len(tree) == 9029
+    # everyone from the spreadsheet (people added on the website have IDs starting @NEW)
+    from_spreadsheet = [person_id for person_id in tree if not person_id.startswith("@NEW")]
+    assert len(from_spreadsheet) == 9029
 
 
 def test_tree_entries_have_the_right_format(tree):
