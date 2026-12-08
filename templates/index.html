@@ -115,6 +115,8 @@
       border: none; border-radius: 2px; cursor: pointer;
     }
     #add-message { color: var(--highlight); }
+    /* the form gets a red line down the side when filling in a missing parent */
+    #add-form.missing { border-left: 3px solid var(--highlight); padding-left: 12px; }
     #remove-person {
       margin-top: 4px; padding: 0; font-size: 13px; font-family: inherit;
       color: var(--highlight); background: none; border: none;
@@ -132,6 +134,9 @@
     #details a { color: var(--ink); cursor: pointer; text-decoration: underline dotted; }
     #details a:hover { color: var(--highlight); }
 
+    /* "#FamilyChart" is in front of these so they always beat family-chart's own styles.
+       saving an image copies family-chart's stylesheet onto the end of the page,
+       and without the ID, the copied (later) rules would win and change the colours */
     #FamilyChart.f3 {
       --background-color: var(--paper);
       --text-color: var(--ink);
@@ -167,6 +172,14 @@
     }
 
     #FamilyChart.f3 .link { stroke: #8c7f6a !important; }
+
+    /* the "+ Add father/mother" boxes for a missing parent */
+    #FamilyChart.f3 div.card.card-to-add .card-inner {
+      border-style: dashed; cursor: pointer;
+    }
+    #FamilyChart.f3 div.card.card-to-add:hover .card-inner {
+      border-color: var(--highlight);
+    }
     /* the picture used for printing is hidden on screen */
     #print-picture { display: none; }
 
@@ -218,8 +231,8 @@
 
     <!-- form for adding a new relative of the selected person -->
     <form id="add-form">
-      <h3>Add a relative</h3>
-      <label>Their relation to this person
+      <h3 id="add-heading">Add a relative</h3>
+      <label id="add-relation-label">Their relation to this person
         <select id="add-relation">
           <option value="father">Father</option>
           <option value="mother">Mother</option>
@@ -563,9 +576,20 @@
       chart.setCardHtml()
         .setStyle("rect")             // plain cards with no person icon
         .setCardDisplay([["first name", "last name"], ["years"], ["relation"]])
+        .setOnCardUpdate(function (card) {
+          // family-chart writes "ADD" on the boxes for a missing parent,
+          // so change it to say who is missing ("this" is the card on the page)
+          if (card.data.to_add) {
+            const label = this.querySelector(".card-inner div")
+            if (card.data.data.gender === "M") {
+              label.textContent = "+ Add father"
+            } else {
+              label.textContent = "+ Add mother"
+            }
+          }
+        })
         .setOnCardClick(function (event, card) {
-          // the "ADD" boxes are made by family-chart for a missing partner,
-          // so clicking one opens the add form instead
+          // clicking a "+ Add father/mother" box opens the add form instead
           if (card.data.to_add) {
             clickedAddBox(card.data)
           } else {
@@ -843,6 +867,8 @@
       const partnerLabel = document.getElementById("add-partner-label")
       const addMessage = document.getElementById("add-message")
       const removeButton = document.getElementById("remove-person")
+      const addHeading = document.getElementById("add-heading")
+      const relationLabel = document.getElementById("add-relation-label")
       let missingParent = false   // true when an "ADD" box was clicked
 
       // only show "Other parent" when adding a son or daughter
@@ -860,6 +886,9 @@
         addForm.reset()
         addMessage.textContent = ""
         missingParent = false
+        addHeading.textContent = "Add a relative"
+        relationLabel.style.display = "block"
+        addForm.classList.remove("missing")
 
         partnerBox.innerHTML = ""
         const notKnown = document.createElement("option")
@@ -883,19 +912,30 @@
         }
       }
 
-      // clicking an "ADD" box: go to the person it's attached to,
-      // and set the form up to add their missing partner
+      // clicking a "+ Add father/mother" box: go to the parent we do know,
+      // and set the form up to add the missing one
       function clickedAddBox(addBox) {
-        const partnerOf = addBox.rels.spouses[0]
-        showFamilyOf(partnerOf)
+        const knownParent = addBox.rels.spouses[0]
+        const children = real(addBox.rels.children)
+        showFamilyOf(knownParent)
+
+        let parentWord = "mother"
+        relationBox.value = "wife"
         if (addBox.data.gender === "M") {
+          parentWord = "father"
           relationBox.value = "husband"
-        } else {
-          relationBox.value = "wife"
         }
-        updatePartnerChoice()
         missingParent = true
-        addMessage.textContent = "Adding the missing parent of " + fullName(partnerOf) + "'s children"
+
+        // the relation is already decided, so hide that box and say who they're adding instead
+        const childNames = []
+        for (const child of children) {
+          childNames.push(fullName(child))
+        }
+        addHeading.textContent = "Add the " + parentWord + " of " + childNames.join(", ")
+        relationLabel.style.display = "none"
+        updatePartnerChoice()
+        addForm.classList.add("missing")
         document.getElementById("add-forenames").focus()
       }
 
