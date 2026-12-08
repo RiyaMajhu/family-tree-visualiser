@@ -1,6 +1,6 @@
 import pytest
 
-from app import app
+from app import app, get_connection
 
 ELIZABETH = "@I122593541858@"      # Elizabeth Anne Wickham, both parents recorded
 THOMAS = "@I122596874619@"         # Thomas Huxtable, married twice
@@ -21,6 +21,12 @@ def add(client, person_id, details):
 def remove(client, person_id):
     # the same request the "Remove this person" button sends
     return client.delete(f"/person/{person_id}")
+
+
+def clear_changelog(person_id):
+    # the tests' made-up people shouldn't show up in the real changelog
+    with get_connection() as conn:
+        conn.execute("DELETE FROM changes WHERE person_id = %s", (person_id,))
 
 
 # ---------- the form is checked first ----------
@@ -70,6 +76,7 @@ def test_add_son_with_a_partner(client):
     finally:
         # tidy up, so the tests don't leave made-up people in the database
         remove(client, new_id)
+        clear_changelog(new_id)
 
 
 # ---------- removing someone ----------
@@ -91,3 +98,24 @@ def test_removed_person_is_gone(client):
     for partnership in data["partnerships"]:
         for child in partnership["children"]:
             assert child["id"] != new_id
+
+    clear_changelog(new_id)
+
+
+# ---------- the changelog ----------
+
+def test_changelog_page_loads(client):
+    response = client.get("/changelog")
+    assert response.status_code == 200
+    assert b"Changelog" in response.data
+
+
+def test_adding_and_removing_shows_in_changelog(client):
+    new_id = add(client, THOMAS, {"relation": "son", "forenames": "Logtest", "partner": BENEBA}).get_json()["id"]
+    remove(client, new_id)
+
+    page = client.get("/changelog").data
+    assert b"Added Logtest as the son of Thomas Huxtable" in page
+    assert b"Removed Logtest" in page
+
+    clear_changelog(new_id)

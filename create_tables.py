@@ -4,7 +4,7 @@ from db_config import DB_SETTINGS
 with psycopg.connect(**DB_SETTINGS) as conn:
     with conn.cursor() as cur:
         # start fresh each time this runs
-        cur.execute("DROP TABLE IF EXISTS family_children, families, people")
+        cur.execute("DROP TABLE IF EXISTS changes, family_children, families, people")
 
         cur.execute("""
             CREATE TABLE people (
@@ -32,5 +32,14 @@ with psycopg.connect(**DB_SETTINGS) as conn:
                 PRIMARY KEY (family_id, child_id)
             )
         """)
+
+        cur.execute("""
+                    CREATE TABLE changes (
+                        id SERIAL PRIMARY KEY, 
+                        changed_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP, 
+                        person_id TEXT,
+                        description TEXT
+                    )
+                    """)
 
     print("Tables created!")

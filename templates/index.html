@@ -44,12 +44,12 @@
     }
     #search:focus { border-bottom-color: var(--highlight); }
 
-    #home, #set-home, #save-image, #print-tree {
-      padding: 6px 14px; font-size: 14px; font-family: inherit;
+    #home, #set-home, #save-image, #print-tree, #changes-link {
+      padding: 6px 14px; font-size: 14px; font-family: inherit; text-decoration: none;
       color: var(--ink); background: transparent;
       border: 1px solid var(--line); border-radius: 2px; cursor: pointer;
     }
-    #home:hover, #set-home:hover, #save-image:hover, #print-tree:hover { border-color: var(--highlight); color: var(--highlight); }
+    #home:hover, #set-home:hover, #save-image:hover, #print-tree:hover, #changes-link:hover { border-color: var(--highlight); color: var(--highlight); }
     #set-home:disabled { opacity: 0.4; cursor: default; }
     #set-home:disabled:hover { border-color: var(--line); color: var(--ink); }
 
@@ -187,7 +187,7 @@
     @media print {
       @page { size: landscape; margin: 10mm; }
       header { position: static; border-bottom: none; }
-      #search, #home, #set-home, #generations-label, #save-image, #print-tree,
+      #search, #home, #set-home, #generations-label, #save-image, #print-tree, #changes-link,
       #details, #recent, #hint, #FamilyChart { display: none !important; }
       /* make the picture as big as possible while still fitting on one page */
       #print-picture {
@@ -214,6 +214,8 @@
     </label>
     <button id="save-image">Save image</button>
     <button id="print-tree">Print / PDF</button>
+    <!-- a normal link to the changelog page, styled like the buttons -->
+    <a id="changes-link" href="/changelog">Changes</a>
     <p id="showing"></p>
   </header>
   <!-- a picture of the tree, only shown when printing -->

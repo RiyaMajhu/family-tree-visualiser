@@ -244,6 +244,18 @@ def find_family_without_partner(cur, person_id):
     return cur.fetchone()
 
 
+def full_name(cur, person_id):
+    cur.execute("SELECT forenames, surname FROM people WHERE id = %s", (person_id,))
+    person = cur.fetchone()
+    return (text_or_blank(person["forenames"]) + " " + text_or_blank(person["surname"])).strip()
+
+
+def log_change(cur, person_id, description):
+    # every add or remove also saves a line to the changes table,
+    # the time is filled in by the database (see create_tables.py)
+    cur.execute("INSERT INTO changes (person_id, description) VALUES (%s, %s)", (person_id, description))
+
+
 @app.route("/person/<person_id>/add", methods=["POST"])
 def add_relative(person_id):
     form = request.get_json()
@@ -347,6 +359,10 @@ def add_relative(person_id):
                 family_id = create_family(cur, person_id, my_gender)
             cur.execute("INSERT INTO family_children VALUES (%s, %s)", (family_id, new_id))
 
+        # save a line in the changelog
+        new_name = (forenames + " " + surname).strip()
+        log_change(cur, new_id, "Added " + new_name + " as the " + relation + " of " + full_name(cur, person_id))
+
     return jsonify({"id": new_id})
 
 
@@ -386,6 +402,9 @@ def remove_person(person_id):
         if cur.fetchone() is None:
             return jsonify({"error": "Person not found"}), 404
 
+        # get their name now, before they're deleted, for the changelog
+        name = full_name(cur, person_id)
+
         # every family they are in, as a parent or a child
         cur.execute("SELECT id FROM families WHERE father_id = %s OR mother_id = %s", (person_id, person_id))
         family_ids = [row["id"] for row in cur.fetchall()]
@@ -401,7 +420,27 @@ def remove_person(person_id):
         for family_id in family_ids:
             tidy_family(cur, family_id)
 
+        log_change(cur, person_id, "Removed " + name)
+
     return jsonify({"removed": person_id})
+
+
+# ============================================================
+# Changelog
+# ============================================================
+
+@app.route("/changelog")
+def changelog():
+    with get_connection() as conn:
+        # newest first. the LEFT JOIN tells us if the person is still in the tree,
+        # so the page only links to people who haven't been removed
+        changes = conn.execute("""
+            SELECT c.changed_at, c.description, c.person_id, p.id AS still_there
+            FROM changes c
+            LEFT JOIN people p ON p.id = c.person_id
+            ORDER BY c.id DESC
+        """).fetchall()
+    return render_template("changelog.html", changes=changes)
 
 
 if __name__ == "__main__":
